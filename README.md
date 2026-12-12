@@ -1,7 +1,7 @@
 # s-10
 
 ESPHome configs for GL-S10 Bluetooth proxies. `s10.yaml` holds the shared
-device config (ethernet, Bluetooth proxy, LEDs, buttons). Each device target
+device config (dual ethernet/Wi-Fi transport, Bluetooth proxy, LEDs, buttons). Each device target
 is a small `<name>-s10.yaml` file that sets substitutions (`name`,
 `ip_address`, `gateway`, `subnet`) and includes `s10.yaml`.
 
@@ -17,8 +17,26 @@ Copy-Item examples\example-s10.yaml sites\garage-s10.yaml   # then edit the valu
 ```
 
 Targets include `../s10.yaml`, so they must sit one folder below the repo root
-(`sites/` or `examples/`). If `sites/` needs a `secrets.yaml` (for `!secret`),
-it goes in `sites/` too — ESPHome reads it from the target's folder.
+(`sites/` or `examples/`). `sites/` needs a `secrets.yaml` with `wifi_ssid` and `wifi_password` —
+ESPHome reads it from the target's folder.
+
+## Dual transport (ethernet preferred, Wi-Fi fallback)
+
+One build serves wired and wireless placements. `network: priority:` puts
+ethernet first; Wi-Fi is configured with `enable_on_boot: false` and stays
+dormant while ethernet is connected, so the radio is BLE-only when wired.
+If ethernet drops (or was never plugged in at boot), Wi-Fi enables after a
+short delay and the proxy keeps working over Wi-Fi; plugging ethernet back
+in disables Wi-Fi again. Same device name and MAC identity either way, so
+Home Assistant/Bermuda see one scanner.
+
+Requires an ESPHome release with multi-interface support
+(`network: priority:`); validated and compiled with ESPHome 2026.11.3.
+BLE scan parameters are 320ms/300ms (~94% listen) instead of the
+ethernet-only 1100ms/1100ms, which starves Wi-Fi coexistence.
+
+Wi-Fi uses DHCP (reserve the address in your router if you want it stable);
+ethernet keeps the static `ip_address` substitution.
 
 ## Prerequisites
 

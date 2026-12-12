@@ -1,20 +1,38 @@
+# Shared GL-S10 Bluetooth proxy config: dual transport.
+# Ethernet is preferred; Wi-Fi stays dormant while ethernet is connected and
+# enables automatically if ethernet drops (or was never plugged in), so the
+# same build works wired (attic/barn) and wireless (kitchen/sunroom).
+# Requires ESPHome with multi-interface support (network: priority:).
 esphome:
   name: ${name}
   name_add_mac_suffix: true
   project:
     name: esphome.bluetooth-proxy
     version: "1.0"
-# turn on Power LED when esphome boots
   on_boot:
     then:
       - output.turn_on: power_led
+      # Boot without ethernet: on_disconnect may never fire, so check once
+      # after ethernet has had time to negotiate.
+      - delay: 45s
+      - if:
+          condition:
+            not:
+              ethernet.connected:
+          then:
+            - wifi.enable:
 
 esp32:
   board: esp32doit-devkit-v1
   framework:
-    type: arduino
+    type: esp-idf
 
-## Configuration fo V2.x hardware revision
+network:
+  priority:
+    - ethernet
+    - wifi
+
+## Configuration for V2.x hardware revision
 ethernet:
   type: IP101
   mdc_pin: GPIO23
@@ -25,16 +43,36 @@ ethernet:
   phy_addr: 1
   power_pin: GPIO5
   manual_ip:
-    static_ip: ${ip_address} # GL-S10 IP address
-    gateway: ${gateway} # Gateway
-    subnet: ${subnet} # Subnet mask
+    static_ip: ${ip_address}
+    gateway: ${gateway}
+    subnet: ${subnet}
+  on_connect:
+    then:
+      # Wired again: free the radio for BLE-only duty.
+      - wifi.disable:
+  on_disconnect:
+    then:
+      - delay: 30s
+      - if:
+          condition:
+            not:
+              ethernet.connected:
+          then:
+            - wifi.enable:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Dormant while ethernet carries traffic; enabled by the automations above.
+  enable_on_boot: false
+  power_save_mode: none
+  reboot_timeout: 0s
 
 api:
 logger:
 ota:
   platform: esphome
 
-# Enable web server
 web_server:
   port: 80
 
@@ -43,32 +81,31 @@ dashboard_import:
 
 esp32_ble_tracker:
   scan_parameters:
-    interval: 1100ms
-    window: 1100ms
+    # Compromise for dual transport: 1100/1100 is ethernet-only (starves
+    # Wi-Fi coexistence); 320/300 listens ~94% of the time on either link.
+    interval: 320ms
+    window: 300ms
     active: true
 
 bluetooth_proxy:
+  active: true
 
 button:
-- platform: safe_mode
-  name: Safe Mode Boot
-  entity_category: diagnostic
+  - platform: safe_mode
+    name: Safe Mode Boot
+    entity_category: diagnostic
 
-## DEVICE SPECIFIC CONFIGURATION
-# network LED (white one) configured as status led
 status_led:
   pin:
     number: GPIO32
     inverted: true
 
-# button on the side labeled RESET
 binary_sensor:
   - platform: gpio
-    pin: 
+    pin:
       number: GPIO33
       inverted: true
     name: "Reset Button"
-# Bluetooth LED on when connected to Home Assistant
   - platform: status
     name: "${name} Status"
     internal: true
@@ -76,10 +113,7 @@ binary_sensor:
       - output.turn_on: bluetooth_led
     on_release:
       - output.turn_off: bluetooth_led
-      
-# output settings for LED's marked Power and Bluetooth
-# power LED use: see code line 12
-# bluetooth LED use: see code line 63
+
 output:
   - platform: gpio
     pin: GPIO14
@@ -90,7 +124,6 @@ output:
     inverted: true
     id: bluetooth_led
 
-# since these pins are broken out inside and labeled as I2C pins they're configured here
 i2c:
   sda: 15
   scl: 13
